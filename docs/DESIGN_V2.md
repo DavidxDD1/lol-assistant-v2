@@ -3,7 +3,7 @@
 - 依据：`docs/REQUIREMENTS.md`（main `a331873a2758a06e684e0ccf7e6110cab3a4762d`），用户方案原文 `docs/V2_PLAN_FROM_USER.md`
 - 基线：League Akari 1.5.1，数据库版本 15，MIT
 - 编写：方案设计、文案
-- 状态：按 PR #1 头提交 `c4c4b9d` 的复审意见修订（第 3 版），待复审。本文件只是方案和文案，不包含实现。方案审核通过前，工程协同、后端和开发、前端不开始实现。
+- 状态：按 PR #1 头提交 `e1ae811` 的复审意见修订（第 4 版），待复审。本文件只是方案和文案，不包含实现。方案审核通过前，工程协同、后端和开发、前端不开始实现。
 - 修订记录见第 11 节。
 
 需求第 3 节的隐私边界优先于本文件的任何功能描述。本文件与需求冲突时，以需求为准。本文件不改变范围。
@@ -100,6 +100,8 @@ LCU 事件订阅：
 - 发布版保留 `league-client` 的 IPC `subscribeLcuEndpoint`（`src/main/shards/league-client/ipc-handlers.ts`），因为 v2 页面仍需要订阅普通的 LCU 状态事件。
 - 订阅的 URI 按允许清单限制：只有清单内的 URI 才建立订阅，清单之外的 URI 拒绝订阅并记录日志。
 - 受保护数据的路径不进入订阅清单，包括按 puuid、召唤师 ID 或 `gameId` 返回对局列表、对局详情、对局时间线、段位、英雄熟练度和挑战的事件路径。
+- 比较方式：请求的 URI 与清单中的模式字符串按完全相等比较，不做前缀匹配，也不把清单项当作通配模式展开。
+- 请求的 URI 含 `**` 时一律拒绝并记录日志，除非这个完全相同的字符串本身就在清单里。这样不能用 `**` 订阅到清单之外、包括受保护数据的事件。
 - `unsubscribeLcuEndpoint` 只取消已有订阅，保持不变。
 
 遇到记录写入旁路：
@@ -160,11 +162,11 @@ LCU 事件订阅：
 | 依赖 `OngoingGameMain` 的模块 | 一并停止：游戏内发送 `InGameSendMain` 依赖 `OngoingGameMain`，v2 不启动它。实现时检查还有哪些 shard 在构造函数中注入 `OngoingGameMain`，这些模块也不能因为依赖缺失而在启动时报错。 |
 | 自动化（自动接受、自动选禁、自动点赞、自动符文配置等） | 不在后台运行。v2 不启动 `AutoGameflowMain`、`AutoSelectMain`、`AutoChampionConfigMain`、`AutoMiscMain`。v1 已保存的相关设置在 v2 中不生效，也不改写这些设置。 |
 | 工具箱 | 主导航不提供入口。其中的标记玩家能力移到“标记玩家”页。 |
-| OP.GG 窗口、CD 计时窗口、对局分析悬浮窗 | 不创建，不提供入口，不从托盘、快捷键或启动流程打开。 |
+| 辅助窗口、OP.GG 窗口、CD 计时窗口、对局分析悬浮窗 | 不创建，不提供入口，不从托盘、快捷键或启动流程打开。辅助窗口按项目总管的决定处理：基线辅助窗口默认启用（`src/main/shards/window-manager/aux-window/state.ts` 中 `enabled` 默认为 `true`），启动后就会创建，它的渲染进程（`src/renderer/src-aux-window/shards/index.ts`）加载了 `AutoGameflowRenderer` 和 `AutoSelectRenderer`，而且它本身是自动接受、自动选禁的操作入口。v2 不创建辅助窗口。托盘去掉辅助窗口的菜单项，设置弹窗（`MultiWindowSettings.vue`）去掉辅助窗口的开关。v1 保存的辅助窗口启用状态在 v2 中不生效，也不改写这个设置。 |
 
-渲染进程的对应模块：主进程不启动对局分析、自动化和自更新后，`src/renderer/src-main-window/shards/index.ts` 中注册的对应渲染进程 shard（`OngoingGameRenderer`、`AutoGameflowRenderer`、`AutoSelectRenderer`、`AutoChampConfigRenderer`、`AutoMiscRenderer`、`SelfUpdateRenderer`）要么一并不加载，要么能容忍主进程对应 shard 缺失。不能因为读取不到主进程状态而让主窗口初始化失败。
+渲染进程的对应模块：主进程不启动对局分析、游戏内发送、自动化和自更新后，`src/renderer/src-main-window/shards/index.ts` 中注册的对应渲染进程 shard（`OngoingGameRenderer`、`InGameSendRenderer`、`AutoGameflowRenderer`、`AutoSelectRenderer`、`AutoChampConfigRenderer`、`AutoMiscRenderer`、`SelfUpdateRenderer`）要么一并不加载，要么能容忍主进程对应 shard 缺失。不能因为读取不到主进程状态而让主窗口初始化失败。
 
-托盘菜单（`src/main/shards/tray/`）去掉打开这些窗口的项。旧路由保留但不挂到导航；直接访问旧路由时跳转到首页。
+托盘菜单（`src/main/shards/tray/`）去掉打开这些窗口的项，包括辅助窗口的菜单项。旧路由保留但不挂到导航；直接访问旧路由时跳转到首页。
 
 **“隐藏的玩家”占位的验收路径**：v2 不启动对局分析，选人阶段界面不在 v2 中运行，所以需求 3.1 的匿名占位没有仍在运行的界面路径。验收放在代码和测试层面：
 
@@ -384,8 +386,9 @@ LCU 事件订阅：
 - 发布版能正常启动主窗口，不出现 `Shard not registered`；侧边栏更新状态项、更新入口和更新弹窗都不存在或不可触发，任何保留的入口都不能触发检查或下载更新。
 - 升级到 16 的测试按基线真实写入方式构造 v1 数据库，升级后 `Settings` 表中不存在 `ongoing-game-main/champSelectHandoffSnapshot`。
 - 导入包含 `ongoing-game-main/champSelectHandoffSnapshot` 的 v1 设置文件后，`Settings` 表中没有这个键。
-- 发布版中 `subscribeLcuEndpoint` 订阅允许清单之外的 URI、以及受保护数据路径的 URI 时被拒绝。
-- 主进程不启动对局分析、自动化和自更新时，主窗口初始化成功。
+- 发布版中 `subscribeLcuEndpoint` 订阅允许清单之外的 URI、以及受保护数据路径的 URI 时被拒绝。只与清单项前缀相同、但并不完全相等的 URI 被拒绝；含 `**` 且不完全等于某个清单项的 URI 被拒绝。
+- 主进程不启动 2.6 和第 9 节列出的全部 shard 时，包括 `OngoingGameMain`、`InGameSendMain`、自动化相关 shard 和 `SelfUpdateMain`，主窗口初始化成功。
+- v1 启用了辅助窗口时，v2 启动后不创建辅助窗口，托盘和设置弹窗中也没有辅助窗口的入口。
 - v1 保存了 `preferredLolSource` 为 `sgp` 时，v2 首次运行仍使用 LCU；v2 中手动切换后重启仍保留。
 - 升级到 16 失败时原库保留，标记数据仍在。
 - 资料请求成功但 `privacy` 缺失或未知时，观察记录覆盖为非公开；资料请求失败时不覆盖，详情页显示“隐私状态未知”。
@@ -445,3 +448,11 @@ LCU 事件订阅：
 | N3 | 3.4 写明设置导入时丢弃 `ongoing-game-main/champSelectHandoffSnapshot`，并补导入测试 |
 | N4 | 文案文件按复审给出的措辞修改历史归档隐藏记录说明和发布说明第 2 条，区分“最近一次读取成功但没有返回公开状态”和请求失败 |
 | 补充 | 2.2 写明发布版保留 `subscribeLcuEndpoint`，订阅 URI 按允许清单限制；2.6 写明对应渲染进程 shard 不加载或能容忍主进程缺失；3.1 观察记录改为保存归一化后的公开或非公开状态；3.4 迁移步骤补上写入 v2 数据源设置 |
+
+### 第 4 版（针对头提交 `e1ae811` 的复审）
+
+| 复审项 | 修改 |
+|---|---|
+| N5 | 2.6 的渲染进程 shard 清单补上 `InGameSendRenderer`；第 8 节对应测试改为：主进程不启动 2.6 和第 9 节列出的全部 shard 时，主窗口初始化成功 |
+| N6 | 2.6 的窗口那一行加入辅助窗口：不创建，不提供入口，不从托盘、快捷键或启动流程打开；托盘去掉辅助窗口菜单项，设置弹窗去掉辅助窗口开关，v1 保存的启用状态不生效。第 8 节补测试：v1 启用了辅助窗口时，v2 启动后不创建它 |
+| 补充 | 2.2 写明订阅清单按模式字符串完全相等比较，不做前缀匹配；请求的 URI 含 `**` 时一律拒绝，除非这个模式本身就在清单里。第 8 节补对应测试 |
